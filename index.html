@@ -79,6 +79,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,t
 <section id="cats" aria-label="Filtrar por categoría"></section>
 <section class="caja"><div class="nav"><button id="ant" aria-label="Semana anterior">‹</button><button id="mes" style="border:0;flex:1"></button><button id="sig" aria-label="Semana siguiente">›</button></div><div id="dias"></div></section>
 <div class="busca"><input id="q" type="search" placeholder="Buscar" aria-label="Buscar"><select id="fas" aria-label="Asignatura"></select></div>
+<button id="btodo" class="pri">📅 Pasar todo al calendario</button>
 <div class="seg"><button id="vp">Pendientes</button><button id="vh">Hechos y notas</button></div>
 <section id="resumen"></section>
 <div id="lista"></div>
@@ -100,6 +101,11 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,t
 <div class="pie"><button type="button" id="del">Borrar</button><button type="button" data-x>Cancelar</button><button class="pri">Guardar</button></div>
 </form></dialog>
 <dialog id="dcol"><h2>Temas</h2><div class="temas" id="temas"></div><h2 style="margin-top:16px">A tu gusto</h2><div id="campos"></div><div class="pie"><button data-x class="pri">Hecho</button></div></dialog>
+<dialog id="dcal"><h2>Al calendario del móvil</h2>
+<label>Recordatorio<select id="aviso"></select></label>
+<label id="lsolo"><select id="solo"><option value="1">Solo nuevos o cambiados</option><option value="">Todos los pendientes</option></select></label>
+<p class="meta" id="cuantos"></p><p class="meta">En la ventana del iPhone, pulsa «Añadir todo». Los exámenes llevan además un aviso 1 semana antes.</p>
+<div class="pie"><button data-x>Cancelar</button><button id="enviar" class="pri">Enviar</button></div></dialog>
 <dialog id="dbk"><h2>Copia de seguridad</h2><p class="meta">Copia este texto y guárdalo en Notas. Para recuperar la agenda, pégalo aquí y pulsa Restaurar.</p>
 <textarea id="tx" rows="6" aria-label="Copia"></textarea><p class="meta" id="msg"></p><div class="pie"><button data-x>Cerrar</button><button id="rest">Restaurar</button><button id="cp" class="pri">Copiar</button></div></dialog>
 <script>
@@ -134,7 +140,7 @@ function limpia(x,i){
   return {id:Number.isFinite(+x.id)?+x.id:Date.now()+i,n:String(x.n||''),m:String(x.m||''),d,t:/^\d\d:\d\d$/.test(x.t)?x.t:'',
     c:CATS[x.c]?x.c:'tarea',p:num(x.p,100)||'',g:num(x.g,10),o:String(x.o||''),av:num(x.av,100)||0,
     rep:['d','s','q','m'].includes(x.rep)?x.rep:'',fin:esFecha(x.fin)?x.fin:'',dm:+x.dm||+d.slice(8),
-    hecho:!!(x.hecho||(x.av>=100&&x.hecho===undefined))};
+    hecho:!!(x.hecho||(x.av>=100&&x.hecho===undefined)),exp:String(x.exp||'')};
 }
 const valida=a=>Array.isArray(a)&&a.every(x=>x&&typeof x.n==='string'&&esFecha(x.d));
 function completar(xs,x){
@@ -160,17 +166,28 @@ function medias(xs){
   return Object.entries(r).map(([m,v])=>({m,media:v.s/v.p,peso:v.p,puntos:v.s/100}));
 }
 /* calendario del iPhone */
-function ics(x){
+const AVISOS={h:['1 hora antes (sin hora: ese día a las 9:00)','-PT1H','PT9H'],d:['1 día antes','-P1D','-PT15H'],dd:['2 días antes','-P2D','-PT39H'],s:['1 semana antes','-P7D','-PT159H']};
+function vevento(x,av,sello){
   const e=s=>String(s).replace(/\\/g,'\\\\').replace(/([,;])/g,'\\$1').replace(/\r?\n/g,'\\n');
   const f=s=>s.replace(/-/g,'');
   const ini=x.t?'DTSTART:'+f(x.d)+'T'+x.t.replace(':','')+'00':'DTSTART;VALUE=DATE:'+f(x.d);
   const rr={d:'FREQ=DAILY',s:'FREQ=WEEKLY',q:'FREQ=WEEKLY;INTERVAL=2',m:'FREQ=MONTHLY'}[x.rep];
-  const alarma=t=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+e(x.n),'TRIGGER:'+t,'END:VALARM'];
-  const sello=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
-  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//agenda//ES','BEGIN:VEVENT','UID:'+x.id+'@agenda','DTSTAMP:'+sello,ini,x.t?'DURATION:PT1H':'DURATION:P1D',
+  const avisos=[av];if((x.c==='final'||x.c==='parcial')&&av!=='s')avisos.push('s');
+  return ['BEGIN:VEVENT','UID:'+x.id+'@agenda','DTSTAMP:'+sello,ini,x.t?'DURATION:PT1H':'DURATION:P1D',
     'SUMMARY:'+e(CATS[x.c]+': '+x.n+(x.m?' ('+x.m+')':'')),'DESCRIPTION:'+e(x.o),
     ...(rr?['RRULE:'+rr+(x.fin?';UNTIL='+f(x.fin)+(x.t?'T235959':''):'')]:[]),
-    ...alarma(x.t?'-P1D':'-PT15H'),...(x.c==='final'||x.c==='parcial'?alarma('-P7D'):[]),'END:VEVENT','END:VCALENDAR'].join('\r\n');
+    ...avisos.flatMap(k=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+e(x.n),'TRIGGER:'+AVISOS[k][x.t?1:2],'END:VALARM']),'END:VEVENT'];
+}
+function ics(lista,av){
+  const sello=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//agenda//ES',...lista.flatMap(x=>vevento(x,av,sello)),'END:VCALENDAR'].join('\r\n');
+}
+/* huella para saber si un evento ya se envió tal como está */
+const huella=x=>[x.n,x.m,x.d,x.t,x.c,x.rep,x.fin,x.o].join('|');
+function descargar(lista,av){
+  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([ics(lista,av)],{type:'text/calendar'}));
+  l.download='agenda.ics';document.body.appendChild(l);l.click();l.remove();
+  lista.forEach(x=>x.exp=huella(x));guardar();
 }
 
 /* estado de la interfaz */
@@ -286,7 +303,7 @@ $('lista').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const a
   if(a==='limpiar'){sel.clear();diaSel='';$('q').value='';$('fas').value=''}
   else if(!x)return;
   else if(a==='edit')return abrir(x);
-  else if(a==='ics'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([ics(x)],{type:'text/calendar'}));l.download='evento.ics';document.body.appendChild(l);l.click();l.remove();return}
+  else if(a==='ics')return verCal([x]);
   else if(a==='hecho'){if(x.hecho){x.hecho=false;x.av=0}else completar(xs,x)}
   guardar();pintar()};
 $('lista').oninput=ev=>{const x=xs.find(x=>x.id==ev.target.dataset.id);if(!x)return;x.av=+ev.target.value;guardar();
@@ -299,6 +316,19 @@ $('mes').onclick=()=>{semana=0;diaSel='';pintar()};
 $('q').oninput=pintar;$('fas').onchange=pintar;
 $('vp').onclick=()=>{verHechos=false;pintar()};
 $('vh').onclick=()=>{verHechos=true;diaSel='';pintar()};
+/* calendario */
+let envio=[], uno=false;
+const aEnviar=()=>uno||!$('solo').value?envio:envio.filter(x=>x.exp!==huella(x));
+function contar(){const n=aEnviar().length;$('cuantos').textContent=n===1?'Se enviará 1 evento.':'Se enviarán '+n+' eventos.';$('enviar').disabled=!n}
+function verCal(lista){
+  uno=!!lista;const hoy=iso(new Date());
+  envio=lista||xs.filter(x=>!x.hecho&&(x.d>=hoy||(x.rep&&(!x.fin||x.fin>=hoy))));
+  $('aviso').innerHTML=Object.entries(AVISOS).map(([k,v])=>`<option value="${k}" ${k==='d'?'selected':''}>${v[0]}</option>`).join('');
+  $('lsolo').hidden=uno;contar();$('dcal').showModal();
+}
+$('btodo').onclick=()=>verCal();
+$('solo').onchange=contar;
+$('enviar').onclick=()=>{descargar(aEnviar(),$('aviso').value);$('dcal').close()};
 /* colores */
 function verColores(){
   $('temas').innerHTML=Object.entries(TEMAS).map(([k,t])=>{const p=paleta(k);return `<button data-t="${k}" class="${col.tema===k?'pri':''}"><i style="background:linear-gradient(90deg,${['final','parcial','trabajo','tarea','evento'].map(c=>p[c]).join(',')})"></i>${t[0]}</button>`}).join('');
