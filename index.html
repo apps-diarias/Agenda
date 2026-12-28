@@ -18,8 +18,9 @@
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:500 15px/1.4 'Avenir Next',system-ui,-apple-system,sans-serif}
 main{max-width:520px;margin:auto;padding-block:14px 96px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:12px}
+header button{padding:6px 10px}
 header{display:flex;align-items:center;gap:8px}
-h1{font-size:26px;font-weight:800;margin:0;flex:1;letter-spacing:-.02em}
+h1{white-space:nowrap;font-size:clamp(19px,5.6vw,26px);font-weight:800;margin:0;flex:1;letter-spacing:-.02em}
 button,select,input,textarea{font:600 15px 'Avenir Next',system-ui,sans-serif;color:var(--fg)}
 button{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:40px;padding:6px 12px;cursor:pointer}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--bot)}
@@ -76,7 +77,8 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,t
 </head>
 <body>
 <main>
-<header><h1>Mi agenda</h1><button id="bcol" aria-label="Colores y temas">🎨 Colores</button><button id="bcopia" aria-label="Copia de seguridad">💾</button></header>
+<header><h1>Mi agenda</h1><button id="bcol" aria-label="Colores y temas">🎨 Colores</button><button data-inst aria-label="Crear acceso directo">📲</button><button id="bcopia" aria-label="Copia de seguridad">💾</button></header>
+<div id="aviso-inst" class="caja" hidden><b>📲 Ten tu agenda como una app</b><p class="meta">Añade un acceso directo a la pantalla de inicio. Lo tienes siempre en el botón 📲 de arriba.</p><div class="pie"><button id="nover">Ahora no</button><button class="pri" data-inst>Ver cómo</button></div></div>
 <section id="prox" aria-live="polite"></section>
 <section id="cats" aria-label="Filtrar por categoría"></section>
 <section class="caja"><div class="nav"><button id="ant" aria-label="Semana anterior">‹</button><button id="mes" style="border:0;flex:1"></button><button id="sig" aria-label="Semana siguiente">›</button></div><div id="dias"></div></section>
@@ -106,8 +108,12 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,t
 <dialog id="dcal"><h2>Al calendario del móvil</h2>
 <label>Recordatorio<select id="aviso"></select></label>
 <label id="lsolo"><select id="solo"><option value="1">Solo nuevos o cambiados</option><option value="">Todos los pendientes</option></select></label>
-<p class="meta" id="cuantos"></p><p class="meta">En la ventana del iPhone, pulsa «Añadir todo». Los exámenes llevan además un aviso 1 semana antes.</p>
+<p class="meta" id="cuantos"></p><p class="meta">Confirma la importación en el móvil (en iPhone, «Añadir todo»). Los exámenes llevan además un aviso 1 semana antes.</p>
 <div class="pie"><button data-x>Cancelar</button><button id="enviar" class="pri">Enviar</button></div></dialog>
+<dialog id="dinst"><h2>Acceso directo</h2>
+<p class="meta">Haz antes una copia de seguridad (💾): el acceso nuevo puede abrirse vacío.</p>
+<div class="seg" id="so"></div><div class="temas" id="navs" style="margin-top:8px"></div><ol id="pasos"></ol>
+<p class="meta">Los nombres de los botones pueden variar según la versión.</p><div class="pie"><button data-x class="pri">Entendido</button></div></dialog>
 <dialog id="dbk"><h2>Copia de seguridad</h2><p class="meta">Copia este texto y guárdalo en Notas. Para recuperar la agenda, pégalo aquí y pulsa Restaurar.</p>
 <textarea id="tx" rows="6" aria-label="Copia"></textarea><p class="meta" id="msg"></p><div class="pie"><button data-x>Cerrar</button><button id="rest">Restaurar</button><button id="cp" class="pri">Copiar</button></div></dialog>
 <script>
@@ -344,6 +350,36 @@ $('campos').oninput=ev=>{col.own[ev.target.dataset.k]=ev.target.value;guardaCol(
 $('bcopia').onclick=()=>{$('tx').value=JSON.stringify(xs);$('msg').textContent='';$('dbk').showModal()};
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('tx').value);$('msg').textContent='Copiado'}catch(e){$('tx').select();$('msg').textContent='Mantén pulsado y elige Copiar'}};
 $('rest').onclick=()=>{try{const g=JSON.parse($('tx').value);if(!valida(g))throw 0;xs=g.map(limpia);guardar();pintar();$('dbk').close()}catch(e){$('msg').textContent='Ese texto no es una copia válida'}};
+
+/* instrucciones de acceso directo */
+const FIN='Confirma con <b>Añadir</b>.';
+const GUIA={'iPhone':{
+  Safari:['Pulsa <b>Compartir</b> (cuadrado con flecha). Si no lo ves, está dentro de <b>···</b>.','Elige <b>Añadir a pantalla de inicio</b>.',FIN],
+  Chrome:['Pulsa <b>Compartir</b>, junto a la barra de direcciones.','Desliza y elige <b>Añadir a pantalla de inicio</b>.',FIN],
+  Edge:['Abre el menú <b>···</b> y pulsa <b>Compartir</b>.','Elige <b>Añadir a pantalla de inicio</b>.',FIN],
+  Firefox:['Abre el menú y pulsa <b>Compartir</b>.','Elige <b>Añadir a pantalla de inicio</b>.',FIN]},
+ 'Android':{
+  Chrome:['Abre el menú <b>⋮</b>.','Elige <b>Añadir a pantalla de inicio</b> o <b>Instalar aplicación</b>.',FIN],
+  Samsung:['Abre el menú <b>☰</b>.','Elige <b>Añadir página a</b> y después <b>Pantalla de inicio</b>.',FIN],
+  Firefox:['Abre el menú <b>⋮</b>.','Elige <b>Añadir a pantalla de inicio</b> o <b>Instalar</b>.',FIN],
+  Edge:['Abre el menú <b>···</b>.','Elige <b>Añadir al teléfono</b>.',FIN]}};
+const ua=navigator.userAgent;
+let so=/android/i.test(ua)?'Android':'iPhone';
+let nav=/SamsungBrowser/.test(ua)?'Samsung':/EdgiOS|EdgA/.test(ua)?'Edge':/FxiOS|Firefox/.test(ua)?'Firefox':/CriOS|Chrome/.test(ua)?'Chrome':'Safari';
+function guia(){
+  if(!GUIA[so][nav])nav=Object.keys(GUIA[so])[0];
+  const b=(k,v,on)=>`<button data-${k}="${v}" class="${on?'pri':''}" aria-pressed="${on}">${v}</button>`;
+  $('so').innerHTML=Object.keys(GUIA).map(v=>b('so',v,v===so)).join('');
+  $('navs').innerHTML=Object.keys(GUIA[so]).map(v=>b('nav',v,v===nav)).join('');
+  $('pasos').innerHTML=['Abre esta página en <b>'+(nav==='Samsung'?'Samsung Internet':nav)+'</b>.',...GUIA[so][nav]].map(t=>`<li style="margin:8px 0">${t}</li>`).join('');
+}
+document.querySelectorAll('[data-inst]').forEach(b=>b.onclick=()=>{guia();$('dinst').showModal()});
+$('so').onclick=ev=>{const v=ev.target.dataset.so;if(v){so=v;guia()}};
+$('navs').onclick=ev=>{const v=ev.target.dataset.nav;if(v){nav=v;guia()}};
+const instalada=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+let oculto=false;try{oculto=!!localStorage.getItem('entregas.noaviso')}catch(e){}
+$('aviso-inst').hidden=instalada||oculto;
+$('nover').onclick=()=>{$('aviso-inst').hidden=true;try{localStorage.setItem('entregas.noaviso','1')}catch(e){}};
 
 const refrescar=()=>{tema();pintar()};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',refrescar);
